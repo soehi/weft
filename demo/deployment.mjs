@@ -5,7 +5,7 @@ let ready = false, revision = 0, sequence = 0, files = [], selected = new Map(),
 const pending = new Map();
 function invalidate() {
   revision++; bundle = null; $('success').hidden = true; $('diagnostic').hidden = true; $('empty').hidden = false;
-  $('check').disabled = !ready; $('check').textContent = '检查并锁定输入 ↗';
+  $('check').disabled = !ready; $('check').textContent = '检查并锁定输入';
 }
 function fail(d) {
   bundle = null; $('success').hidden = true; $('empty').hidden = true; $('diagnostic').hidden = false;
