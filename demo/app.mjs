@@ -5,7 +5,7 @@ let ready = false, revision = 0, sequence = 0, files = [], selected = new Map(),
 const pending = new Map();
 const localError = (code, message, component) => ({ code, stage: 'browser', message, location: { component }, related: [] });
 function clearResult() { canonical = null; $('success').hidden = true; $('diagnostic').hidden = true; $('empty').hidden = false; }
-function invalidate() { revision++; clearResult(); $('check').disabled = !ready; $('check').textContent = '检查并生成计划 ↗'; }
+function invalidate() { revision++; clearResult(); $('check').disabled = !ready; $('check').textContent = '检查并生成计划'; }
 function showError(d) {
   clearResult(); $('empty').hidden = true; $('diagnostic').hidden = false;
   const heading = document.createElement('h3'); heading.textContent = '暂时无法生成计划';
@@ -66,7 +66,7 @@ $('check').onclick = async () => {
     if (token !== revision) return;
     if (result.ok) showPlan(result.plan_json); else showError(result.diagnostic);
   } catch (e) { if (token === revision) showError(localError('BROWSER_INPUT', String(e))); }
-  finally { if (token === revision) { $('check').disabled = !ready; $('check').textContent = '检查并生成计划 ↗'; } }
+  finally { if (token === revision) { $('check').disabled = !ready; $('check').textContent = '检查并生成计划'; } }
 };
 const NS = 'http://www.w3.org/2000/svg';
 function svgElement(tag, attrs, text) { const e = document.createElementNS(NS, tag); for (const [key, value] of Object.entries(attrs)) e.setAttribute(key, value); if (text !== undefined) e.textContent = text; return e; }
@@ -77,17 +77,45 @@ function showPlan(json) {
   $('instances').replaceChildren();
   for (const instance of plan.instances) { const tr = document.createElement('tr'); for (const value of [instance.order, instance.name, instance.path, instance.incoming.length]) { const td = document.createElement('td'); td.textContent = value; tr.append(td); } $('instances').append(tr); }
   // Presentation positions follow the plan's actual instance order; no graph sorting here.
-  const width = Math.max(440, plan.instances.length * 205 + 40), height = Math.max(235, plan.wires.length * 22 + 140);
+  // Geometry uses the same 8px grid as the stylesheet: 208px columns, 24px wire rows.
+  const width = Math.max(440, plan.instances.length * 208 + 48), height = Math.max(240, plan.wires.length * 24 + 144);
   const graph = $('graph'); graph.replaceChildren(); graph.setAttribute('viewBox', `0 0 ${width} ${height}`); graph.style.width = `${width}px`;
-  const defs = svgElement('defs', {}), marker = svgElement('marker', { id: 'arrow', viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 5, markerHeight: 5, orient: 'auto-start-reverse' }); marker.append(svgElement('path', { d: 'M 0 0 L 10 5 L 0 10 z', fill: '#78907c' })); defs.append(marker); graph.append(defs);
-  const positions = new Map(plan.instances.map((n, i) => [n.name, 110 + i * 205])); const y = height - 60;
+  const defs = svgElement('defs', {}), marker = svgElement('marker', { id: 'arrow', viewBox: '0 0 10 10', refX: 8, refY: 5, markerWidth: 8, markerHeight: 8, orient: 'auto-start-reverse' }); marker.append(svgElement('path', { d: 'M 0 0 L 10 5 L 0 10 z', fill: '#78907c' })); defs.append(marker); graph.append(defs);
+  const positions = new Map(plan.instances.map((n, i) => [n.name, 112 + i * 208])); const y = height - 56;
   plan.wires.forEach((w, i) => {
     const source = w.from.slice(0, w.from.indexOf('.')), target = w.to.slice(0, w.to.indexOf('.'));
-    const x1 = positions.get(source), x2 = positions.get(target), top = 30 + i * 20;
-    graph.append(svgElement('path', { d: `M ${x1} ${y - 22} C ${x1} ${top}, ${x2} ${top}, ${x2} ${y - 22}`, class: 'edge', 'marker-end': 'url(#arrow)' }));
+    const x1 = positions.get(source), x2 = positions.get(target), top = 32 + i * 24;
+    graph.append(svgElement('path', { d: `M ${x1} ${y - 20} C ${x1} ${top}, ${x2} ${top}, ${x2} ${y - 20}`, class: 'edge', 'marker-end': 'url(#arrow)' }));
     const label = svgElement('text', { x: (x1 + x2) / 2, y: top + 8, 'text-anchor': 'middle', class: 'edge-text' }, `${w.from} → ${w.to}`); graph.append(label);
   });
-  plan.instances.forEach((n, i) => { const x = positions.get(n.name); const group = svgElement('g', { 'data-component': n.name }); group.append(svgElement('title', {}, n.name), svgElement('rect', { x: x - 80, y: y - 22, width: 160, height: 44, rx: 3, class: 'node-box' }), svgElement('text', { x, y: y + 5, 'text-anchor': 'middle', class: 'node-text', 'font-size': Math.max(9, Math.min(13, 150 / Math.max(n.name.length, 1))) }, `${i} / ${n.name}`)); graph.append(group); });
+  plan.instances.forEach((instance, index) => {
+    const x = positions.get(instance.name);
+    const group = svgElement('g', { 'data-component': instance.name });
+    const prefix = `${index} / `;
+    const label = svgElement('text', {
+      x, y: y + 4, 'text-anchor': 'middle', class: 'node-text', 'font-size': 14,
+    }, prefix + instance.name);
+    group.append(
+      svgElement('title', {}, instance.name),
+      svgElement('rect', { x: x - 80, y: y - 20, width: 160, height: 40, rx: 4, class: 'node-box' }),
+      label,
+    );
+    graph.append(group);
+    // Leave 8px on both sides. The title and table keep the full name.
+    if (label.getComputedTextLength() > 144) label.setAttribute('font-size', 12);
+    if (label.getComputedTextLength() > 144) {
+      const characters = Array.from(instance.name);
+      let first = 0;
+      let last = characters.length;
+      while (first < last) {
+        const length = Math.ceil((first + last) / 2);
+        label.textContent = prefix + characters.slice(0, length).join('') + '…';
+        if (label.getComputedTextLength() <= 144) first = length;
+        else last = length - 1;
+      }
+      label.textContent = prefix + characters.slice(0, first).join('') + '…';
+    }
+  });
 }
 $('download').onclick = () => { if (!canonical) return; const url = URL.createObjectURL(new Blob([canonical], { type: 'application/json;charset=utf-8' })); const a = document.createElement('a'); a.href = url; a.download = 'plan.json'; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); };
 for (const button of document.querySelectorAll('[data-case]')) button.onclick = async () => {
